@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GraphQL Books & Authors</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 20px;
+        background-color: #f5f5f5;
+      }
+      .container {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+      }
+      .section {
+        background: white;
+        padding: 20px;
+        border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+      }
+      h1,
+      h2 {
+        color: #333;
+      }
+      .form-group {
+        margin-bottom: 15px;
+      }
+      label {
+        display: block;
+        margin-bottom: 5px;
+        font-weight: bold;
+      }
+      input,
+      select {
+        width: 100%;
+        padding: 8px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        box-sizing: border-box;
+      }
+      button {
+        background-color: #007bff;
+        color: white;
+        padding: 10px 20px;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        margin-right: 10px;
+        margin-bottom: 10px;
+      }
+      button:hover {
+        background-color: #0056b3;
+      }
+      .item {
+        padding: 10px;
+        border: 1px solid #eee;
+        border-radius: 4px;
+        margin-bottom: 10px;
+        background-color: #fafafa;
+      }
+      .item h4 {
+        margin: 0 0 5px 0;
+        color: #333;
+      }
+      .item p {
+        margin: 0;
+        color: #666;
+        font-size: 14px;
+      }
+      .error {
+        color: #dc3545;
+        background-color: #f8d7da;
+        padding: 10px;
+        border-radius: 4px;
+        margin: 10px 0;
+      }
+      .success {
+        color: #155724;
+        background-color: #d4edda;
+        padding: 10px;
+        border-radius: 4px;
+        margin: 10px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>GraphQL Books & Authors Manager</h1>
+
+    <div class="container">
+      <!-- Books Section -->
+      <div class="section">
+        <h2>Books</h2>
+        <button onclick="fetchBooks()">Load All Books</button>
+        <button onclick="fetchAuthors(); showAddBookForm()">
+          Add New Book
+        </button>
+
+        <div id="addBookForm" style="display: none">
+          <h3>Add New Book</h3>
+          <div class="form-group">
+            <label for="bookName">Book Name:</label>
+            <input type="text" id="bookName" placeholder="Enter book name" />
+          </div>
+          <div class="form-group">
+            <label for="authorSelect">Author:</label>
+            <select id="authorSelect">
+              <option value="">Select an author</option>
+            </select>
+          </div>
+          <button onclick="addBook()">Add Book</button>
+          <button onclick="hideAddBookForm()">Cancel</button>
+        </div>
+
+        <div id="booksResult"></div>
+      </div>
+
+      <!-- Authors Section -->
+      <div class="section">
+        <h2>Authors</h2>
+        <button onclick="fetchAuthors()">Load All Authors</button>
+        <button onclick="showAddAuthorForm()">Add New Author</button>
+
+        <div id="addAuthorForm" style="display: none">
+          <h3>Add New Author</h3>
+          <div class="form-group">
+            <label for="authorName">Author Name:</label>
+            <input
+              type="text"
+              id="authorName"
+              placeholder="Enter author name"
+            />
+          </div>
+          <button onclick="addAuthor()">Add Author</button>
+          <button onclick="hideAddAuthorForm()">Cancel</button>
+        </div>
+
+        <div id="authorsResult"></div>
+      </div>
+    </div>
+
+    <script>
+      const GRAPHQL_URL = "http://localhost:4000/graphql";
+
+      async function graphqlQuery(query, variables = {}) {
+        try {
+          const response = await fetch(GRAPHQL_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              query,
+              variables,
+            }),
+          });
+
+          const result = await response.json();
+
+          if (result.errors) {
+            throw new Error(result.errors[0].message);
+          }
+
+          return result.data;
+        } catch (error) {
+          console.error("GraphQL Error:", error);
+          throw error;
+        }
+      }
+
+      async function fetchBooks() {
+        try {
+          const query = `
+                    query {
+                        books {
+                            id
+                            name
+                            author {
+                                id
+                                name
+                            }
+                        }
+                    }
+                `;
+
+          const data = await graphqlQuery(query);
+          displayBooks(data.books);
+        } catch (error) {
+          document.getElementById(
+            "booksResult"
+          ).innerHTML = `<div class="error">Error fetching books: ${error.message}</div>`;
+        }
+      }
+
+      async function fetchAuthors() {
+        try {
+          const query = `
+                    query {
+                        authors {
+                            id
+                            name
+                            books {
+                                id
+                                name
+                            }
+                        }
+                    }
+                `;
+
+          const data = await graphqlQuery(query);
+          displayAuthors(data.authors);
+          populateAuthorSelect(data.authors);
+        } catch (error) {
+          document.getElementById(
+            "authorsResult"
+          ).innerHTML = `<div class="error">Error fetching authors: ${error.message}</div>`;
+        }
+      }
+
+      async function addBook() {
+        const name = document.getElementById("bookName").value;
+        const authorId = parseInt(
+          document.getElementById("authorSelect").value
+        );
+
+        if (!name || !authorId) {
+          alert("Please fill in all fields");
+          return;
+        }
+
+        try {
+          const mutation = `
+                    mutation($name: String!, $authorId: Int!) {
+                        addBook(name: $name, authorId: $authorId) {
+                            id
+                            name
+                            author {
+                                id
+                                name
+                            }
+                        }
+                    }
+                `;
+
+          const data = await graphqlQuery(mutation, { name, authorId });
+
+          document.getElementById(
+            "booksResult"
+          ).innerHTML = `<div class="success">Book "${data.addBook.name}" added successfully!</div>`;
+
+          hideAddBookForm();
+          fetchBooks();
+        } catch (error) {
+          document.getElementById(
+            "booksResult"
+          ).innerHTML = `<div class="error">Error adding book: ${error.message}</div>`;
+        }
+      }
+
+      async function addAuthor() {
+        const name = document.getElementById("authorName").value;
+
+        if (!name) {
+          alert("Please enter author name");
+          return;
+        }
+
+        try {
+          const mutation = `
+                    mutation($name: String!) {
+                        addAuthor(name: $name) {
+                            id
+                            name
+                        }
+                    }
+                `;
+
+          const data = await graphqlQuery(mutation, { name });
+
+          document.getElementById(
+            "authorsResult"
+          ).innerHTML = `<div class="success">Author "${data.addAuthor.name}" added successfully!</div>`;
+
+          hideAddAuthorForm();
+          fetchAuthors();
+        } catch (error) {
+          document.getElementById(
+            "authorsResult"
+          ).innerHTML = `<div class="error">Error adding author: ${error.message}</div>`;
+        }
+      }
+
+      function displayBooks(books) {
+        const container = document.getElementById("booksResult");
+        if (!books || books.length === 0) {
+          container.innerHTML = "<p>No books found.</p>";
+          return;
+        }
+
+        const html = books
+          .map(
+            (book) => `
+                <div class="item">
+                    <h4>${book.name}</h4>
+                    <p>by ${book.author.name}</p>
+                </div>
+            `
+          )
+          .join("");
+
+        container.innerHTML = html;
+      }
+
+      function displayAuthors(authors) {
+        const container = document.getElementById("authorsResult");
+        if (!authors || authors.length === 0) {
+          container.innerHTML = "<p>No authors found.</p>";
+          return;
+        }
+
+        const html = authors
+          .map(
+            (author) => `
+                <div class="item">
+                    <h4>${author.name}</h4>
+                    <p>${author.books.length} book(s): ${author.books
+              .map((book) => book.name)
+              .join(", ")}</p>
+                </div>
+            `
+          )
+          .join("");
+
+        container.innerHTML = html;
+      }
+
+      function populateAuthorSelect(authors) {
+        const select = document.getElementById("authorSelect");
+        select.innerHTML = '<option value="">Select an author</option>';
+
+        authors.forEach((author) => {
+          const option = document.createElement("option");
+          option.value = author.id;
+          option.textContent = author.name;
+          select.appendChild(option);
+        });
+      }
+
+      function showAddBookForm() {
+        document.getElementById("addBookForm").style.display = "block";
+      }
+
+      function hideAddBookForm() {
+        document.getElementById("addBookForm").style.display = "none";
+        document.getElementById("bookName").value = "";
+        document.getElementById("authorSelect").value = "";
+      }
+
+      function showAddAuthorForm() {
+        document.getElementById("addAuthorForm").style.display = "block";
+      }
+
+      function hideAddAuthorForm() {
+        document.getElementById("addAuthorForm").style.display = "none";
+        document.getElementById("authorName").value = "";
+      }
+
+      // Load initial data
+      window.onload = function () {
+        fetchBooks();
+        fetchAuthors();
+      };
+    </script>
+  </body>
+</html>
